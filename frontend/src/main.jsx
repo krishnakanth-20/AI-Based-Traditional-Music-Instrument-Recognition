@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Avatar, Button, CssBaseline, Drawer, IconButton, ThemeProvider, createTheme } from '@mui/material'
-import AddChartRounded from '@mui/icons-material/AddChartRounded'
+import AddchartRounded from '@mui/icons-material/AddchartRounded'
 import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined'
 import AutoStoriesOutlined from '@mui/icons-material/AutoStoriesOutlined'
 import HistoryRounded from '@mui/icons-material/HistoryRounded'
@@ -43,7 +43,7 @@ const theme = createTheme({
 })
 
 const primary = [
-  ['/', 'Analyze audio', AddChartRounded],
+  ['/', 'Analyze audio', AddchartRounded],
   ['/history', 'Analysis history', HistoryRounded],
 ]
 const secondary = [

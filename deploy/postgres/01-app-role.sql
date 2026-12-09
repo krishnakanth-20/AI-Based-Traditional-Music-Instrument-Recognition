@@ -1,0 +1,3 @@
+\getenv app_password APP_DB_PASSWORD
+CREATE ROLE raga_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
+ALTER DATABASE raga_studio OWNER TO raga_app;

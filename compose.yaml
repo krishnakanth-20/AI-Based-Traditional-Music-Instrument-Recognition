@@ -1,0 +1,241 @@
+name: raga-studio
+
+x-app-environment: &app-environment
+  APP_ENVIRONMENT: production
+  BACKGROUND_PREDICTIONS: "true"
+  DB_HOST: postgres
+  DB_NAME: raga_studio
+  DB_USER: raga_app
+  DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env.compose}
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.compose}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.compose}@redis:6379/0
+  CORS_ORIGINS: "[]"
+  AUDIO_STORAGE_DIR: /app/data/private-audio
+  DATASET_STORAGE_DIR: /app/data/private-dataset
+  HF_HUB_OFFLINE: "1"
+  INFERENCE_BACKEND: ${INFERENCE_BACKEND:-pytorch}
+  ONNX_FALLBACK: ${ONNX_FALLBACK:-true}
+  ONNX_THREADS: ${ONNX_THREADS:-4}
+  ONNX_BATCH_SIZE: ${ONNX_BATCH_SIZE:-4}
+  ONNX_OPTIMIZE: ${ONNX_OPTIMIZE:-true}
+  AUDIO_MAX_DURATION_SECONDS: ${AUDIO_MAX_DURATION_SECONDS:-600}
+  AUDIO_MAX_UPLOAD_MIB: ${AUDIO_MAX_UPLOAD_MIB:-100}
+  AUDIO_PREDICTION_TIMEOUT_SECONDS: ${AUDIO_PREDICTION_TIMEOUT_SECONDS:-900}
+
+x-python-service: &python-service
+  image: raga-studio-backend:local
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: raga_studio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.compose}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env.compose}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./deploy/postgres/01-app-role.sql:/docker-entrypoint-initdb.d/01-app-role.sql:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "raga_studio"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7.4-bookworm
+    user: redis
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:mode=1777
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.compose}
+    command:
+      - sh
+      - -ec
+      - |
+        case "$$REDIS_PASSWORD" in
+          *[!0-9a-fA-F]*|'') echo "Use a hexadecimal REDIS_PASSWORD" >&2; exit 1;;
+        esac
+        umask 077
+        printf 'requirepass %s\nprotected-mode yes\nappendonly yes\nmaxmemory-policy noeviction\n' "$$REDIS_PASSWORD" > /tmp/raga-redis.conf
+        exec redis-server /tmp/raga-redis.conf
+    volumes:
+      - redis-data:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -qx PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *python-service
+    restart: "no"
+    environment: *app-environment
+    command: ["sh", "-ec", "alembic upgrade head && python -m backend.seed_learning"]
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  model-setup:
+    <<: *python-service
+    restart: "no"
+    environment:
+      INFERENCE_BACKEND: ${INFERENCE_BACKEND:-pytorch}
+    command: ["sh", "-ec", 'exec python -m ml.prepare_model --backend "$$INFERENCE_BACKEND"']
+    volumes:
+      - model-cache:/app/data/pretrained
+    networks: [outbound]
+
+  backend:
+    <<: *python-service
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *app-environment
+      FORWARDED_ALLOW_IPS: ${RAGA_PROXY_IP:-172.30.85.2}
+      MAIL_MODE: ${MAIL_MODE:-disabled}
+      MAIL_OUTBOX: /app/data/mail
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    networks: [api, data, outbound]
+    volumes:
+      - private-audio:/app/data/private-audio
+      - private-dataset:/app/data/private-dataset
+      - learning-media:/app/data/learning-media
+      - mail:/app/data/mail
+      - model-cache:/app/data/pretrained:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/db', timeout=4).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    <<: *python-service
+    image: raga-studio-worker:local
+    build:
+      context: .
+      dockerfile: workers/Dockerfile
+      additional_contexts:
+        raga-runtime: service:backend
+    restart: unless-stopped
+    stop_grace_period: 1860s
+    environment: *app-environment
+    networks: [data]
+    volumes:
+      - private-audio:/app/data/private-audio:ro
+      - model-cache:/app/data/pretrained:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      model-setup:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", 'celery -A workers.entrypoint:app inspect --timeout=4 --destination="worker@$$HOSTNAME" ping']
+      interval: 45s
+      timeout: 12s
+      retries: 3
+      start_period: 20s
+
+  dispatcher:
+    <<: *python-service
+    restart: unless-stopped
+    environment: *app-environment
+    command: ["python", "-m", "workers.dispatcher"]
+    networks: [data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [web]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/index.html"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  nginx:
+    image: nginxinc/nginx-unprivileged:stable-alpine
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "${RAGA_HTTP_BIND:-127.0.0.1}:${RAGA_HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./deploy/nginx/gateway.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      web: {}
+      api:
+        ipv4_address: ${RAGA_PROXY_IP:-172.30.85.2}
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/edge"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+networks:
+  web: {}
+  api:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${RAGA_PROXY_SUBNET:-172.30.85.0/24}
+  data:
+    internal: true
+  outbound: {}
+
+volumes:
+  database: {}
+  redis-data: {}
+  private-audio: {}
+  private-dataset: {}
+  learning-media: {}
+  model-cache: {}
+  mail: {}

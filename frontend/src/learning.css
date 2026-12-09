@@ -1,0 +1,91 @@
+.learning-toolbar, .learning-toolbar nav, .learning-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.learning-toolbar { margin-bottom: 20px; justify-content: space-between; }
+.learning-toolbar nav { gap: 16px; }
+.learning-toolbar nav a { text-underline-offset: 4px; font-size: .87rem; font-weight: 650; }
+.learning-toolbar label, .learning-filters label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .83rem; }
+.learning-toolbar select, .learning-filters select {
+  border: 1px solid #614f77; background: #231c31; color: var(--text);
+  padding: 8px 10px; border-radius: 8px;
+}
+.learning-hero {
+  border: 1px solid #493a64; border-radius: 15px; padding: clamp(16px, 3vw, 27px);
+  background: radial-gradient(ellipse at 90% 0%, #30404c 0%, transparent 61%), linear-gradient(115deg, #292039, #201b32);
+}
+.learning-hero .page-heading { margin-bottom: 10px; }
+.learning-hero .page-heading .eyebrow { margin-bottom: 4px; }
+.learning-note { font-size: .84rem; color: #d0c3e7; }
+.learning-filters { margin: 17px 0; }
+.learning-filters > .MuiTextField-root { flex: 1; min-width: 177px; max-width: 420px; }
+.instrument-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px; list-style: none; padding: 0; margin: 0;
+}
+.instrument-card { overflow: hidden; }
+.instrument-card > a { display: block; text-decoration: none; color: var(--text); height: 100%; }
+.instrument-card:has(a:hover), .instrument-card:focus-within { border-color: var(--purple); }
+.instrument-card a:focus-visible { outline-offset: -3px; border-radius: 13px; }
+.instrument-image {
+  display: grid; place-items: center; min-width: 0; height: 145px;
+  overflow: hidden; background: radial-gradient(ellipse, #d5c9e3, #a89ab7); color: #38264f;
+}
+.instrument-image img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.instrument-image > .MuiSvgIcon-root { width: 43px; height: 43px; }
+.instrument-card-body { position: relative; padding: 12px 12px 14px; }
+.instrument-family { color: var(--teal); font-size: .77rem; font-weight: 650; }
+.instrument-card-body h2 { padding-right: 19px; margin: 3px 0; overflow-wrap: anywhere; }
+.instrument-card-body p { color: var(--muted); font-size: .8rem; }
+.instrument-card-body > .MuiSvgIcon-root { position: absolute; right: 11px; top: 34px; color: var(--purple); }
+.lesson-grid { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 1.65fr); gap: 15px; }
+.lesson-image { overflow: hidden; }
+.lesson-image .instrument-image { height: 308px; }
+.lesson-image > .media-credit { padding: 12px 14px; }
+.lesson-copy, .lesson-listen, .lesson-sources { padding: 17px; }
+.lesson-copy p, .lesson-listen p { color: var(--muted); margin-top: 4px; line-height: 1.6; }
+.lesson-copy h2:not(:first-child) { margin-top: 15px; }
+.lesson-listen, .lesson-sources { margin-top: 13px; }
+.lesson-audio { display: grid; gap: 8px; margin-top: 10px; }
+.lesson-audio audio, .quiz-card audio { width: min(100%, 560px); }
+.media-credit { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
+.lesson-sources ul { padding-left: 20px; margin-bottom: 0; }
+.lesson-sources li { margin-bottom: 5px; }
+.quiz-start, .quiz-card, .quiz-score { padding: clamp(16px, 3vw, 26px); max-width: 820px; }
+.quiz-icon { display: grid; place-items: center; width: 49px; height: 49px; border-radius: 12px; margin-bottom: 10px; background: #33264a; color: var(--purple); }
+.quiz-start > .MuiButton-root { margin-top: 15px; }
+.quiz-start > .MuiAlert-root { margin-top: 12px; }
+.quiz-card { display: grid; gap: 12px; }
+.quiz-card > .MuiChip-root { justify-self: start; }
+.quiz-card .MuiRadioGroup-root { gap: 7px; }
+.quiz-card .MuiFormControlLabel-root {
+  margin: 0; padding: 3px 9px; border: 1px solid var(--edge); border-radius: 8px;
+}
+.quiz-card .MuiFormControlLabel-root:has(input:checked) { background: #292137; border-color: #78639b; }
+.quiz-card .MuiFormControlLabel-root:focus-within { outline: 2px solid var(--teal); }
+.quiz-actions, .quiz-score { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.quiz-score h1 { font-size: 2.7rem; margin: 2px 0; line-height: 1.2; }
+.quiz-score p { color: var(--muted); }
+.quiz-review { margin: 15px 0 0; padding: 0; list-style: none; max-width: 820px; }
+.quiz-review li { padding: 15px; margin-bottom: 10px; }
+.quiz-review li p { margin-top: 5px; }
+.correct-answer { color: var(--teal); }
+.missed-answer { color: #ff9eac; }
+@media (max-width: 1100px) {
+  .instrument-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .instrument-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .lesson-grid { grid-template-columns: minmax(0, 1fr); }
+  .lesson-image .instrument-image { height: 235px; }
+}
+@media (max-width: 440px) {
+  .learning-toolbar { gap: 10px; }
+  .learning-toolbar nav { gap: 12px; }
+  .learning-filters > .MuiTextField-root { max-width: 100%; flex-basis: 100%; }
+  .instrument-image { height: 115px; }
+  .instrument-card-body { padding: 9px; }
+  .instrument-card-body > .MuiSvgIcon-root { right: 7px; top: 32px; font-size: 16px; }
+}

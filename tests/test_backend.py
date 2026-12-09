@@ -96,6 +96,67 @@ def test_database_engine_preserves_password_characters():
         engine.dispose()
 
 
+def test_explicit_database_url_uses_psycopg_and_preserves_tls_options():
+    secret = "a%40b%2Fc"
+    settings = Settings(
+        _env_file=None, db_host="localhost", db_user="local",
+        database_url=f"postgresql://demo:{secret}@ep-example.us-east-2.aws.neon.tech/neondb"
+        "?sslmode=require&channel_binding=require",
+    )
+    engine = create_database_engine(settings)
+    try:
+        assert engine.url.drivername == "postgresql+psycopg"
+        assert engine.url.password == "a@b/c"
+        assert dict(engine.url.query) == {"sslmode": "require", "channel_binding": "require"}
+        assert "a@b/c" not in str(engine.url) and secret not in repr(settings)
+    finally:
+        engine.dispose()
+
+
+def test_cloud_file_is_explicit_and_has_no_local_fallback(tmp_path, monkeypatch):
+    cloud = tmp_path / ".env.cloud"
+    cloud.write_text(
+        "DATABASE_URL=postgresql://demo:placeholder@ep-example.us-east-2.aws.neon.tech/neondb"
+        "?sslmode=require&channel_binding=require\n", encoding="utf-8-sig",
+    )
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("RAGA_ENV_FILE", str(cloud))
+    assert Settings().cloud_file_selected
+    engine = create_database_engine(Settings())
+    try:
+        assert engine.url.database == "neondb"
+    finally:
+        engine.dispose()
+
+    local = Settings(_env_file=None, db_user="local", db_name="local_db")
+    engine = create_database_engine(local)
+    try:
+        assert engine.url.database == "local_db"
+    finally:
+        engine.dispose()
+
+    cloud.write_text("DB_USER=local\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="DATABASE_URL is required"):
+        create_database_engine(Settings())
+
+
+@pytest.mark.parametrize("url", [
+    "postgresql://demo:placeholder@localhost/neondb",
+    "postgresql://demo:placeholder@ep-example.us-east-2.aws.neon.tech/neondb?host=localhost",
+    "postgresql://demo:placeholder@ep-example.us-east-2.aws.neon.tech/neondb?sslmode=disable",
+])
+def test_cloud_configuration_rejects_wrong_or_insecure_target(tmp_path, url):
+    with pytest.raises(ValueError) as error:
+        create_database_engine(Settings(_env_file=tmp_path / ".env.cloud", database_url=url))
+    assert "placeholder" not in str(error.value)
+
+
+def test_malformed_url_error_redacts_input():
+    with pytest.raises(ValueError, match="valid PostgreSQL URL") as error:
+        create_database_engine(Settings(_env_file=None, database_url="bad-reference-with-secret"))
+    assert "bad-reference-with-secret" not in str(error.value)
+
+
 @pytest.mark.parametrize("origin", ["http://localhost:5173", "http://127.0.0.1:5173"])
 async def test_local_frontend_cors(client, origin):
     response = await client.options(

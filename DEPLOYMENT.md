@@ -40,6 +40,61 @@ Swagger: `http://127.0.0.1:8000/docs`. Use `VITE_API_URL` in
 `frontend/.env.local` if the local API uses a different address. Update
 backend `CORS_ORIGINS` if the frontend uses a different origin.
 
+## Neon PostgreSQL
+
+Use the direct connection string from the existing Neon project's **Connect**
+dialog for migrations. Keep it in the ignored `.env.cloud` file. Preserve the
+SSL and channel-binding options supplied by Neon. A placeholder looks like
+the following. [Neon connection security](https://neon.com/docs/connect/connect-securely)
+
+```dotenv
+DATABASE_URL=postgresql://YOUR_ROLE:YOUR_ENCODED_PASSWORD@ep-your-endpoint.region.aws.neon.tech/YOUR_DATABASE?sslmode=require&channel_binding=require
+```
+
+A nonempty `DATABASE_URL` takes precedence over the split `DB_*` settings
+and uses SQLAlchemy's `postgresql+psycopg` dialect. On Windows, the existing
+PostgreSQL client libraries must still be on the path. Use a separate
+configured `JWT_SECRET` in `.env.cloud` before starting a cloud-connected
+API. The cloud file replaces `.env` as the dotenv source for that process.
+Set any other required cloud settings in the cloud file or process
+environment. Process variables retain their normal precedence.
+
+In a dedicated PowerShell terminal, select the cloud file and verify it
+before running schema writes. The preflight requires a Neon endpoint,
+negotiated TLS, a successful `SELECT 1`, and a Neon server marker in the
+public schema. Alembic repeats those checks on its migration connection.
+The seed command verifies the target and revision and writes only the
+existing lesson, translation, quiz, and catalog attribution data.
+
+```powershell
+Set-Location D:\Music_Instrument_AI
+$env:Path = "C:\Program Files\PostgreSQL\17\bin;$env:Path"
+$env:RAGA_ENV_FILE = '.env.cloud'
+try {
+    .\.venv\Scripts\python.exe -m backend.neon check
+    if ($LASTEXITCODE -ne 0) { throw 'Neon target check failed.' }
+    .\.venv\Scripts\python.exe -m alembic upgrade 0006_prediction_jobs
+    if ($LASTEXITCODE -ne 0) { throw 'Neon migration failed.' }
+    .\.venv\Scripts\python.exe -m alembic current --check-heads
+    if ($LASTEXITCODE -ne 0) { throw 'Neon revision check failed.' }
+    .\.venv\Scripts\python.exe -m alembic check
+    if ($LASTEXITCODE -ne 0) { throw 'Neon schema check failed.' }
+    .\.venv\Scripts\python.exe -m backend.neon seed
+    if ($LASTEXITCODE -ne 0) { throw 'Neon catalog seed failed.' }
+    .\.venv\Scripts\python.exe -m backend.neon check
+} finally {
+    Remove-Item Env:RAGA_ENV_FILE
+}
+```
+
+If the endpoint fails to resolve, compare the direct host in the ignored
+file with the project's Connect dialog and verify that your system DNS can
+resolve it. Keep connection strings and credentials out of terminal output
+and support messages. To start the cloud-connected API after setup, select
+the same file in a dedicated terminal and run the existing Uvicorn command.
+Use a local or otherwise disposable database with the cloud selector
+cleared for regression tests.
+
 ## Docker Compose
 
 Use an x86-64 Linux container engine with BuildKit and Docker Compose v2

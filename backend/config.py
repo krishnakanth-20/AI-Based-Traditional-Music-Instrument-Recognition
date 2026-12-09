@@ -1,7 +1,8 @@
+import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, PrivateAttr, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from audio.preprocessing import (
     MAX_CONFIGURABLE_SECONDS,
@@ -12,12 +13,13 @@ from audio.preprocessing import (
 
 
 DEFAULT_PREDICTION_TIMEOUT_SECONDS = 900
+PROJECT_DIR = Path(__file__).resolve().parents[1]
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=Path(__file__).resolve().parents[1] / ".env",
-        env_file_encoding="utf-8",
+        env_file=PROJECT_DIR / ".env",
+        env_file_encoding="utf-8-sig",
         extra="ignore",
         hide_input_in_errors=True,
     )
@@ -29,6 +31,7 @@ class Settings(BaseSettings):
     db_name: str = "music_instrument_db"
     db_user: str = ""
     db_password: SecretStr = SecretStr("")
+    database_url: SecretStr = SecretStr("")
     jwt_secret: SecretStr = SecretStr("")
     audio_storage_dir: Path = Path(__file__).resolve().parents[1] / "data" / "private-audio"
     dataset_storage_dir: Path = Path(__file__).resolve().parents[1] / "data" / "private-dataset"
@@ -67,6 +70,21 @@ class Settings(BaseSettings):
     onnx_threads: int = Field(default=4, ge=1, le=32)
     onnx_batch_size: int = Field(default=4, ge=1, le=16)
     onnx_optimize: bool = True
+    _cloud_file_selected: bool = PrivateAttr(default=False)
+
+    def __init__(self, **values):
+        if "_env_file" not in values and (selected := os.getenv("RAGA_ENV_FILE")):
+            path = PROJECT_DIR / Path(selected).expanduser()
+            if not path.is_file():
+                raise ValueError("The file selected by RAGA_ENV_FILE does not exist")
+            values["_env_file"] = path
+        env_file = values.get("_env_file")
+        super().__init__(**values)
+        self._cloud_file_selected = isinstance(env_file, (str, Path)) and Path(env_file).name.lower() == ".env.cloud"
+
+    @property
+    def cloud_file_selected(self) -> bool:
+        return self._cloud_file_selected
 
     def inference_options(self):
         from ml.pretrained import InferenceOptions
